@@ -167,6 +167,9 @@ namespace StbTrueTypeSharp
 			var g2 = 0;
 			if (glyph_index >= info.numGlyphs)
 				return -1;
+			// A CFF2 face has neither glyf nor loca (see stbtt_InitFont_internal): it has no outline here, rather than one read from wherever offset 0 points.
+			if (info.glyf == 0 || info.loca == 0)
+				return -1;
 			if (info.indexToLocFormat >= 2)
 				return -1;
 			if (info.indexToLocFormat == 0)
@@ -1764,7 +1767,18 @@ namespace StbTrueTypeSharp
 				uint cff = 0;
 				cff = stbtt__find_table(data, (uint)fontstart, "CFF ");
 				if (cff == 0)
-					return 0;
+				{
+					// A CFF2 face (the outlines of OpenType variable fonts made with PostScript curves) is accepted for its cmap and metrics with no outlines of its own: stb_truetype has no CFF2 interpreter, and a caller that has one draws the glyphs. Refused, the face was not usable at all, not even for its character map.
+					if (stbtt__find_table(data, (uint)fontstart, "CFF2") == 0)
+						return 0;
+					info.fontdicts = stbtt__new_buf(null, 0);
+					info.fdselect = stbtt__new_buf(null, 0);
+					info.cff = stbtt__new_buf(null, 0);
+					info.charstrings = stbtt__new_buf(null, 0);
+					info.gsubrs = stbtt__new_buf(null, 0);
+					info.subrs = stbtt__new_buf(null, 0);
+					goto outlines_read;
+				}
 				info.fontdicts = stbtt__new_buf(null, 0);
 				info.fdselect = stbtt__new_buf(null, 0);
 				info.cff = stbtt__new_buf(data + cff, 512 * 1024 * 1024);
@@ -1798,6 +1812,7 @@ namespace StbTrueTypeSharp
 				info.charstrings = stbtt__cff_get_index(&b);
 			}
 
+			outlines_read:
 			t = stbtt__find_table(data, (uint)fontstart, "maxp");
 			if (t != 0)
 				info.numGlyphs = ttUSHORT(data + t + 4);
